@@ -1,7 +1,9 @@
 name: Daily calendar
+# Keeps the next 45 pages drawn as calendar/<date>.png, so it does not matter when GitHub runs this.
+# The server (VibetopiaCalendar) picks today's page itself.
 on:
   schedule:
-    - cron: '7 4,5,6 * * *'
+    - cron: '17 9 * * *'
   workflow_dispatch:
   push:
     paths: [calendar.ps1]
@@ -13,10 +15,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - shell: powershell
-        run: ./calendar.ps1 -Out calendar.png
+        env:
+          REDRAW: ${{ github.event_name == 'push' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force calendar | Out-Null
+          $today = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([datetime]::UtcNow, 'Eastern Standard Time').Date
+          0..45 | ForEach-Object {
+            $day = $today.AddDays($_); $page = "calendar/$($day.ToString('yyyy-MM-dd')).png"
+            if ($env:REDRAW -eq 'true' -or -not (Test-Path $page)) { ./calendar.ps1 -Date $day -Out $page }
+          }
+          Get-ChildItem calendar -Filter *.png | Where-Object { [datetime]$_.BaseName -lt $today.AddDays(-7) } | Remove-Item
       - shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add calendar.png
+          git add -A calendar
           git diff --cached --quiet || { git commit -m "Update calendar" && git push; }
